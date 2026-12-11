@@ -34,9 +34,10 @@ all service images, their digests, configuration and source patches separately.
 ## Remaining empirical validation
 
 The authorized sharded-crawler workload is implemented in the separate extension
-suite; it is not included in its fitting/calibration policies. Independent
-workload generation, a distinct service implementation, and an independently
-fitted sequence comparator remain to be implemented and measured. Do not claim these experiments have already run.
+suite; it is not included in its fitting/calibration policies. A supervised quadratic graph comparator is fitted on original training windows and
+included in the same fixed-horizon evaluation; it is not asserted to be stronger
+until measured. Independent workload generation and a distinct service implementation
+remain outstanding. Do not claim these experiments have already run.
 No new empirical findings are asserted by this development version.
 
 ## Release gate

@@ -45,7 +45,9 @@ def threshold(values, alpha):
     if any(math.isnan(v) or v == math.inf for v in values):
         raise ValueError("Invalid reference score")
     rank = math.ceil((len(values) + 1) * (1 - alpha))
-    return sorted(values)[rank - 1] if rank <= len(values) else math.inf
+    if rank > len(values):
+        return math.inf
+    return sorted(values)[rank - 1]
 
 
 def finite(value):
@@ -194,8 +196,11 @@ def evaluate(run_dir, output, horizons=(30, 100, 300, 1000, 3000), alphas=(.01, 
     if "measured HTTP" not in config.get("reference_source", ""):
         raise ValueError("Measured reference streams required")
     bundle = DetectorBundle.from_dict(json.loads((run_dir / "detector_bundle.json").read_text()))
-    methods = tuple(bundle.thresholds)
+    from swarmguard.experiment.graph_comparator import fit_reference_graph
+    methods = (*bundle.thresholds, "graph_supervised_quadratic")
     reference = {r["stream_id"]: r for r in jsonlines(run_dir / "reference_manifest.jsonl")}
+    graph = fit_reference_graph(jsonlines(run_dir / "reference_windows.jsonl"), reference)
+    (output / "graph_comparator_model.json").write_text(json.dumps(graph.to_dict(),indent=2))
     runs = jsonlines(run_dir / "runs.jsonl")
     if len(runs) != manifest["run_count"] or any(not r.get("measurement_valid", True) for r in runs):
         raise ValueError("Missing or invalid measured runs")
@@ -231,10 +236,12 @@ def evaluate(run_dir, output, horizons=(30, 100, 300, 1000, 3000), alphas=(.01, 
             cursor = h
             # Copy the live state before forced terminal scoring; never reuse flushed state.
             import copy
-            offline = copy.deepcopy(detector)
+            offline = copy.deepcopy(detector, {id(bundle): bundle})
             offline.finalize()
-            yield h, "live", detector.windows
-            yield h, "forced_terminal", offline.windows
+            def add_graph(windows):
+                return [w | {"scores": w["scores"] | {"graph_supervised_quadratic": graph.score(w)}} for w in windows]
+            yield h, "live", add_graph(detector.windows)
+            yield h, "forced_terminal", add_graph(offline.windows)
 
     ref_max = defaultdict(list)
     seen_ref = set()
@@ -261,7 +268,7 @@ def evaluate(run_dir, output, horizons=(30, 100, 300, 1000, 3000), alphas=(.01, 
             cuts[h,mode,m,scale,alpha] = cut
             calibration_rows.append({"horizon":h,"mode":mode,"method":m,"scale":scale,
                 "alpha":alpha,"n_calibration":len(values),"threshold":finite(cut),
-                "threshold_status":"finite" if math.isfinite(cut) else "unattainable_or_no_window"})
+                "threshold_status":"finite" if math.isfinite(cut) else ("no_reference_window" if cut == -math.inf else "unattainable_rank")})
     write_csv(output / "horizon_calibration.csv",calibration_rows)
     sensitivity, seen = [], set()
     for rid, events in streams(run_dir / "event_traces.jsonl.gz", "run_id"):
@@ -281,7 +288,7 @@ def evaluate(run_dir, output, horizons=(30, 100, 300, 1000, 3000), alphas=(.01, 
                         sensitivity.append(common | {"horizon":h,"mode":mode,"method":m,
                             "calibration_scope":"horizon_pooled" if scale == 0 else "horizon_scale",
                             "alpha":alpha,"n_calibration":len(values),"threshold":finite(cut),
-                            "threshold_status":"finite" if math.isfinite(cut) else "unattainable_or_no_window",
+                            "threshold_status":"finite" if math.isfinite(cut) else ("no_reference_window" if cut == -math.inf else "unattainable_rank"),
                             "status":status,"online_windows_before_or_at_alarm_or_end":n,
                             "requests_at_alarm":req,"online_windows_total":sum(not w["terminal_flush"] for w in rows)})
     if seen != set(by_id):

@@ -3,8 +3,8 @@
 set -euo pipefail
 suite="${1:-cove-confirmation}"
 case "$suite" in
-  reviewer-controls|cove-confirmation) ;;
-  *) echo "Allowed suites: reviewer-controls, cove-confirmation" >&2; exit 2 ;;
+  reviewer-controls|cove-confirmation|cove-benign-crawler-extension) ;;
+  *) echo "Allowed suites: reviewer-controls, cove-confirmation, cove-benign-crawler-extension" >&2; exit 2 ;;
 esac
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "WARNING: Dirty or untracked files detected. Proceeding as requested; Git SHA alone may not reproduce the exact local source. A source fingerprint is recorded." >&2
