@@ -19,7 +19,7 @@ McNemar tests with Holm correction, CUSUM trajectory comparisons, and fixed-hori
 calibration and sensitivity tables. The event horizons are 30, 100, 300, 1000 and
 3000; alpha values are .01, .025, .05 and .10. A stream is eligible only if it
 reaches the horizon. Thresholds are based exclusively on separately generated
-benign calibration streams. Scope is either horizon-pooled or horizon-and-scale.
+benign calibration streams. Scope is complete-stream pooled, horizon-pooled, or horizon-and-scale.
 Insufficient reference counts yield infinite thresholds rather than invented
 finite cutoffs. The live path never flushes the partial window; forced-terminal
 results are separate. No claim of anytime-valid or policy-conditional calibration
@@ -76,3 +76,42 @@ docker compose -f docker-compose.yml -f docker-compose.catalog.yml run --rm expe
 Run the extended audit on both completed result directories. Frozen transfer
 thresholds do not imply target-service false-positive guarantees. Compare observed
 rates and uncertainty, not inferred deployment performance.
+
+## Formal feature and generator definitions
+
+COVE uses 16 bins per eligible resource family (at least eight cumulative
+requests). For family f with request count n_f and key space S_f, the occupancy
+reference is S_f [1-(1-1/S_f)^n_f]. Excess novelty is observed distinct keys
+minus this reference, divided by sqrt(n_f). The Pearson regional discrepancy
+and normalized excess novelty are averaged separately across eligible families,
+with equal family weight. The instantaneous score is the negative mean
+regional discrepancy plus mean excess novelty. Persistent COVE takes the
+minimum of consecutive instantaneous scores after family aggregation. The
+balance-only ablation applies the same persistence to negative mean regional
+discrepancy. With no eligible family the discrepancy is 1000 and excess
+novelty is 0. COVE-Contextual uses the four features log1p(mean discrepancy),
+mean excess novelty, log1p(cumulative requests), and log1p(cumulative identities).
+It uses reference-fitted standardization and regularized logistic regression.
+The novelty quantity should not share the notation used for population size.
+
+The confirmation configuration fixes random Fourier features at 64,
+MMD history at 8, CUSUM drift at 0.50, and shrinkage at 0.15. Source code
+computes ordinary CUSUM from cumulative conditional log-likelihood ratios
+and hybrid CUSUM from the hybrid score minus drift, each clipped below at
+zero; identical alarm counts do not imply identical trajectories. The audit
+checks trajectory and decision agreement per run without assuming equality.
+
+Original hot-set workloads use restricted ticket, permit and zone sets;
+independent exploration uses independent uniform draws; bulk activity uses
+modular indexing. The complementary-coverage policies share independently
+permuted family strata, within-stratum jitter, fixed family cycling and the
+same request budget; variants alter diagnostic metadata, timing, mixture or
+camouflage. The new artificial session fixture instead draws families from a
+fixed categorical distribution and permits within-session repeats. The new
+benign crawler uses deterministic contiguous shards. These controls do not
+establish equality of observable distributions or independent real-world
+attack mechanisms.
+
+Cgroup limit values of `max` or `max <period>` indicate an unlimited setting
+at the observed cgroup level; a null value indicates unavailable/unrecorded,
+not unlimited. Host CPU/RAM figures are not effective container allocations.

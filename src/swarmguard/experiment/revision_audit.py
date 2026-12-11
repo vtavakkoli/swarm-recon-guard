@@ -110,6 +110,7 @@ def exposure_rows(runs, window_rows):
                 "online_windows_total": sum(not w["terminal_flush"] for w in rows),
                 "final_coverage": final, "event_prefix_coverage": prefix,
                 "wall_clock_coverage": wall, "fraction_final_at_alarm_or_end": ratio(prefix, final),
+                "wall_fraction_final_at_alarm_or_end": ratio(wall, final),
                 "live_remaining_event_coverage": final - live_prefix,
                 "live_remaining_wall_coverage": None if live_wall is None else final - live_wall,
                 "request_fraction_at_alarm_or_end": ratio(result.get("requests_at_detection") if result["detected"] else run["online"]["requests"], run["online"]["requests"]),
@@ -119,6 +120,7 @@ def exposure_rows(runs, window_rows):
                 "attacker_event_coverage": result.get("attacker_exposure_at_alarm_or_end"),
                 "attacker_wall_coverage": result.get("attacker_wall_exposure_at_alarm_or_end"),
                 "attacker_fraction_final_at_alarm_or_end": ratio(result.get("attacker_exposure_at_alarm_or_end"), result.get("attacker_final_coverage")),
+                "attacker_wall_fraction_final_at_alarm_or_end": ratio(result.get("attacker_wall_exposure_at_alarm_or_end"), result.get("attacker_final_coverage")),
             }
 
 
@@ -140,10 +142,10 @@ def summarize(rows, keys):
             "misses": len(group) - alarms, "alarm_rate": alarms / len(group),
             "wilson_low": lo, "wilson_high": hi}
         for field in ("final_coverage", "event_prefix_coverage", "wall_clock_coverage",
-                      "fraction_final_at_alarm_or_end", "live_remaining_event_coverage",
+                      "fraction_final_at_alarm_or_end", "wall_fraction_final_at_alarm_or_end", "live_remaining_event_coverage",
                       "live_remaining_wall_coverage", "online_windows_before_or_at_alarm_or_end",
                       "online_windows_total", "attacker_final_coverage", "attacker_event_coverage",
-                      "attacker_wall_coverage", "attacker_fraction_final_at_alarm_or_end",
+                      "attacker_wall_coverage", "attacker_fraction_final_at_alarm_or_end", "attacker_wall_fraction_final_at_alarm_or_end",
                       "request_fraction_at_alarm_or_end", "event_delay_ms", "wall_delay_ms"):
             values = [r[field] for r in group if r.get(field) is not None]
             if values:
@@ -244,6 +246,7 @@ def evaluate(run_dir, output, horizons=(30, 100, 300, 1000, 3000), alphas=(.01, 
             yield h, "forced_terminal", add_graph(offline.windows)
 
     ref_max = defaultdict(list)
+    complete_max = defaultdict(list)
     seen_ref = set()
     for sid, events in streams(run_dir / "reference_events.jsonl.gz", "stream_id"):
         info = reference[sid]
@@ -254,6 +257,13 @@ def evaluate(run_dir, output, horizons=(30, 100, 300, 1000, 3000), alphas=(.01, 
             continue
         if info["scenario"] not in BENIGN_SCENARIOS:
             raise ValueError("Nonbenign calibration stream")
+        full = StreamDetector(bundle, config["window_config"], record_events=False)
+        for event in events:
+            full.update(event)
+        full.finalize()
+        for m in bundle.thresholds:
+            complete_max[m].append(peak(full.windows,m))
+        complete_max["graph_supervised_quadratic"].append(max((graph.score(w) for w in full.windows),default=-math.inf))
         for h, mode, rows in prefixes(events):
             for m in methods:
                 score = peak(rows,m)
@@ -269,6 +279,11 @@ def evaluate(run_dir, output, horizons=(30, 100, 300, 1000, 3000), alphas=(.01, 
             calibration_rows.append({"horizon":h,"mode":mode,"method":m,"scale":scale,
                 "alpha":alpha,"n_calibration":len(values),"threshold":finite(cut),
                 "threshold_status":"finite" if math.isfinite(cut) else ("no_reference_window" if cut == -math.inf else "unattainable_rank")})
+    global_cuts = {(m,alpha):threshold(values,alpha) for m,values in complete_max.items() for alpha in alphas}
+    for (m,alpha),cut in sorted(global_cuts.items()):
+        calibration_rows.append({"horizon":"complete_stream","mode":"whole_stream_max","method":m,"scale":0,
+            "alpha":alpha,"n_calibration":len(complete_max[m]),"threshold":finite(cut),
+            "threshold_status":"finite" if math.isfinite(cut) else ("no_reference_window" if cut == -math.inf else "unattainable_rank")})
     write_csv(output / "horizon_calibration.csv",calibration_rows)
     sensitivity, seen = [], set()
     for rid, events in streams(run_dir / "event_traces.jsonl.gz", "run_id"):
@@ -279,14 +294,14 @@ def evaluate(run_dir, output, horizons=(30, 100, 300, 1000, 3000), alphas=(.01, 
         common = {k:run[k] for k in ("run_id","scenario","agent_count","repeat","label")}
         for h,mode,rows in prefixes(events):
             for m in methods:
-                for scale in (0,int(run["agent_count"])):
+                for scale in (-1,0,int(run["agent_count"])):
                     for alpha in alphas:
                         key = h,mode,m,scale,alpha
-                        values = ref_max.get(key[:4],[])
-                        cut = cuts.get(key,math.inf)
+                        values = complete_max[m] if scale == -1 else ref_max.get(key[:4],[])
+                        cut = global_cuts[m,alpha] if scale == -1 else cuts.get(key,math.inf)
                         status, n, req = classify(rows,m,cut)
                         sensitivity.append(common | {"horizon":h,"mode":mode,"method":m,
-                            "calibration_scope":"horizon_pooled" if scale == 0 else "horizon_scale",
+                            "calibration_scope":"complete_stream_pooled" if scale == -1 else "horizon_pooled" if scale == 0 else "horizon_scale",
                             "alpha":alpha,"n_calibration":len(values),"threshold":finite(cut),
                             "threshold_status":"finite" if math.isfinite(cut) else ("no_reference_window" if cut == -math.inf else "unattainable_rank"),
                             "status":status,"online_windows_before_or_at_alarm_or_end":n,
@@ -295,9 +310,14 @@ def evaluate(run_dir, output, horizons=(30, 100, 300, 1000, 3000), alphas=(.01, 
         raise ValueError("Test stream coverage mismatch")
     write_csv(output / "horizon_runs.csv",sensitivity)
     write_csv(output / "horizon_summary.csv",list(summarize(sensitivity,("method","horizon","mode","calibration_scope","alpha","agent_count","label"))))
+    write_csv(output / "horizon_by_policy_scale.csv",list(summarize(sensitivity,("method","horizon","mode","calibration_scope","alpha","scenario","agent_count","label"))))
+    from swarmguard.experiment.frozen_reference import sha
+    provenance = {name:sha(run_dir/name) for name in ("manifest.json","runs.jsonl",
+        "detector_bundle.json","calibration.json","reference_manifest.jsonl","reference_windows.jsonl",
+        "reference_events.jsonl.gz","window_traces.jsonl","event_traces.jsonl.gz")}
     (output / "audit_manifest.json").write_text(json.dumps({"input_run_count":len(runs),
-        "horizons":horizons,"alphas":alphas,"methods":methods,
-        "interpretation":"Retrospective; thresholds from benign reference only; live uses no forced flush; fixed horizon is not anytime-valid; calibration requires exchangeability within the selected population; scale 0 denotes pooled calibration. Original wall exposure uses measured timestamps."},indent=2))
+        "horizons":horizons,"alphas":alphas,"methods":methods,"input_sha256":provenance,
+        "interpretation":"Retrospective; thresholds from benign reference only; live uses no forced flush; fixed horizon is not anytime-valid; calibration requires exchangeability within the selected population; scale 0 denotes pooled calibration; complete_stream_pooled reuses complete-stream maxima. Original wall exposure uses measured timestamps."},indent=2))
 
 
 def main():

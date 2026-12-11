@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0.dev0 (unreleased)
+## 0.4.0 (unreleased)
 
 - Add fixed-horizon and scale-stratified calibration, complete exposure audit, paired tests and CUSUM trajectory checks.
 - Capture installed source, exact suite and dependency inventory in new experiment artifacts.
