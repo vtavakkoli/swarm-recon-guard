@@ -182,3 +182,7 @@ The methods build on [Page's sequential inspection work](https://doi.org/10.1093
 **Vahid Tavakkoli · Kabeh Mohsenzadegan · Kyamakya Kyandoghere**
 
 Use [CITATION.cff](CITATION.cff) for software attribution. Licensed under [Apache-2.0](LICENSE).
+
+## Extended validation (development)
+
+See [extended validation](docs/extended-validation.md) for retrospective audits and source provenance. The separate `scenarios/cove-benign-crawler-extension.yaml` includes a held-out authorized indexing workload. No new measured results are claimed until the suite is run and verified.

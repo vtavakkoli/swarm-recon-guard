@@ -460,6 +460,20 @@ async def run_suite(suite_path: Path, result_root: Path | None = None) -> Path:
         "safety_scope": "synthetic internal Docker service only",
         "evaluation_source": "measured HTTP/gateway telemetry", "status": "in_progress",
     }
+    from zipfile import ZipFile, ZIP_DEFLATED
+    source_root = Path(__file__).resolve().parents[2]
+    with ZipFile(out / "source_snapshot.zip", "w", compression=ZIP_DEFLATED) as snapshot:
+        for path in sorted((source_root / "swarmguard").rglob("*.py")):
+            snapshot.write(path, path.relative_to(source_root).as_posix())
+    (out / "suite_original.yaml").write_bytes(suite_path.read_bytes())
+    dependencies = sorted({(d.metadata.get("Name") or "unknown", d.version)
+                           for d in importlib.metadata.distributions()}, key=lambda item: item[0].lower())
+    (out / "environment.lock").write_text(
+        "\n".join(f"{name}=={version}" for name, version in dependencies) + "\n",
+        encoding="utf-8")
+    manifest["source_snapshot_sha256"] = hashlib.sha256((out / "source_snapshot.zip").read_bytes()).hexdigest()
+    manifest["environment_lock_sha256"] = hashlib.sha256((out / "environment.lock").read_bytes()).hexdigest()
+    manifest["source_snapshot_scope"] = "installed experiment Python package; other image digests must be recorded separately"
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True))
     started = time.perf_counter()
     runs: list[dict] = []
