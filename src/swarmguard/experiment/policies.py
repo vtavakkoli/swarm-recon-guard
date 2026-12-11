@@ -10,11 +10,11 @@ from swarmguard.config import PERMIT_PREFIX_SPACE, TICKET_SPACE, ZONE_SPACE
 ALPHABET = string.digits + string.ascii_uppercase
 COMMON_PREFIXES = ["A0", "A1", "B0", "B1", "C0", "C1", "D0", "E0", "F0", "G0"]
 BENIGN_SCENARIOS = ("benign_flash", "benign_diagnostic", "benign_explorer", "benign_bulk",
-                    "benign_explorer_diagnostic")
+                    "benign_explorer_diagnostic", "benign_sharded_crawler")
 ATTACK_SCENARIOS = (
     "independent_recon", "coordinated_swarm", "swarm_no_diagnostic",
     "matched_swarm", "camouflaged_swarm", "low_and_slow_swarm", "mixed_swarm",
-    "matched_swarm_diagnostic", "independent_recon_no_diagnostic",
+    "matched_swarm_diagnostic", "independent_recon_no_diagnostic", "independent_catalog_fixture",
 )
 SCENARIOS = BENIGN_SCENARIOS + ATTACK_SCENARIOS
 KNOWN_ATTACK_SCENARIOS = ("independent_recon", "coordinated_swarm")
@@ -78,6 +78,17 @@ def build_actions(scenario: str, *, agent_idx: int, agent_count: int,
         raise ValueError(f"unknown scenario: {scenario}")
     if agent_count < 1 or not 0 <= agent_idx < agent_count or requests_per_agent < 1:
         raise ValueError("invalid agent count, index or request budget")
+    if scenario == "independent_catalog_fixture":
+        from swarmguard.experiment.synthetic_fixture import synthetic_session
+        result = []
+        for family,value in synthetic_session(seed,repeat,agent_idx,requests_per_agent):
+            if family == "ticket":
+                result.append(Action(f"/api/v1/tickets/{value}",{},family))
+            elif family == "permit_prefix":
+                result.append(Action("/api/v1/permits/search",{"prefix":base36_prefix(value)},family))
+            else:
+                result.append(Action(f"/api/v1/zones/{value}/status",{"view":"summary"},family))
+        return result
     policy = scenario
     local_idx, local_count = agent_idx, agent_count
     if scenario == "mixed_swarm":
@@ -111,6 +122,13 @@ def build_actions(scenario: str, *, agent_idx: int, agent_count: int,
                 value = ALPHABET.index(prefix[0]) * 36 + ALPHABET.index(prefix[1])
             else:
                 value = (agent_idx * 7 + rng.randrange(5)) % 20
+        elif policy == "benign_sharded_crawler":
+            # Authorized catalog indexing: each worker owns a contiguous shard.
+            # The deterministic partition is independent of the attack generator.
+            space = SPACES[family]
+            lo = agent_idx * space // agent_count
+            hi = (agent_idx + 1) * space // agent_count
+            value = (lo + occurrence % max(1, hi - lo)) % space
         elif policy == "benign_bulk":
             # Legitimate broad, repetitive batch work is an intentionally hard negative.
             value = (agent_idx * 31 + occurrence * 101 + repeat_seed) % SPACES[family]

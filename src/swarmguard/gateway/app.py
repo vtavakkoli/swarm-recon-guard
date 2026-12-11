@@ -10,6 +10,12 @@ import httpx
 import redis.asyncio as redis
 from fastapi import FastAPI, Request, Response
 
+from swarmguard.gateway.service_adapter import upstream_request
+
+SERVICE_VARIANT = os.getenv("LAB_SERVICE_VARIANT","municipal")
+if SERVICE_VARIANT not in ("municipal","catalog"):
+    raise ValueError("Unknown lab service")
+
 TARGET_BASE_URL = os.getenv("TARGET_BASE_URL", "http://target:8000").rstrip("/")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 STREAM = os.getenv("DETECTOR_STREAM", "swarmguard:events")
@@ -69,6 +75,15 @@ async def healthz() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/_lab/service")
+async def service_identity():
+    assert client is not None
+    response = await client.get("/healthz")
+    response.raise_for_status()
+    actual = response.json().get("service")
+    return {"configured":SERVICE_VARIANT,"actual":actual}
+
+
 @app.get("/_lab/telemetry/{run_id}")
 async def telemetry_status(run_id: str) -> dict:
     return {
@@ -120,7 +135,8 @@ async def proxy(path: str, request: Request) -> Response:
 
     start = time.perf_counter()
     try:
-        upstream = await client.get(f"/{path}", params=query_items)
+        upstream_path, upstream_query = upstream_request(SERVICE_VARIANT,f"/{path}",query_items)
+        upstream = await client.get(upstream_path, params=upstream_query)
     except httpx.HTTPError:
         if request_lock is not None and request_lock.locked():
             request_lock.release()

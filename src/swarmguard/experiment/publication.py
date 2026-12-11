@@ -99,7 +99,7 @@ def _write_archive(run_dir: Path, target: Path, validation: dict) -> str:
         "calibration_alpha": validation["calibration_alpha"],
         "replay_checks_passed": validation["replay_checks_passed"],
         "files_sha256": checksums,
-        "scope": "single synthetic HTTP test service; reference-only fitting and independent calibration",
+        "scope": ("frozen municipal-reference transfer to independent synthetic catalog target" if manifest.get("service_variant") == "catalog" else "single synthetic HTTP test service; reference-only fitting and independent calibration"),
         "scientific_status": "candidate experimental evidence, not independent real-world validation",
     }
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -139,6 +139,26 @@ def finalize(run_dir: Path, output: Path, *, prefixes: tuple[int, ...] = (30, 30
     if len(runs) != int(manifest["run_count"]):
         raise ValueError("Experimental runs.jsonl count inconsistent with manifest")
     build_report(runs, manifest, run_dir)
+    # Verify a new run's actual captured Python source, not merely its declared Git SHA.
+    if manifest.get("source_snapshot_sha256"):
+        from zipfile import ZipFile
+        snapshot = run_dir / "source_snapshot.zip"
+        if _filehash(snapshot) != manifest["source_snapshot_sha256"]:
+            raise ValueError("Source snapshot archive checksum mismatch")
+        digest = hashlib.sha256()
+        with ZipFile(snapshot) as archive:
+            names = archive.namelist()
+            if len(names) != len(set(names)) or not names:
+                raise ValueError("Invalid source snapshot file inventory")
+            for name in sorted(names):
+                digest.update(name.encode("utf-8") + b"\\0")
+                digest.update(hashlib.sha256(archive.read(name)).digest())
+        if digest.hexdigest() != manifest["source_tree_sha256"]:
+            raise ValueError("Source snapshot does not match original source-tree fingerprint")
+        if _filehash(run_dir / "environment.lock") != manifest["environment_lock_sha256"]:
+            raise ValueError("Environment lock checksum mismatch")
+        if _filehash(run_dir / "suite_original.yaml") != manifest["suite_sha256"]:
+            raise ValueError("Original suite checksum mismatch")
     validation = {
         **provenance, "run_count": len(runs),
         "method_count": len(bundle.thresholds),
@@ -146,7 +166,7 @@ def finalize(run_dir: Path, output: Path, *, prefixes: tuple[int, ...] = (30, 30
         "reviewer_controls_completed": True, "prefixes": list(prefixes),
         "calibration_fpr_scope": (
             "complete-stream false-positive control under comparable exchangeable benign streams; "
-            "not guaranteed by policy, scale or production traffic"
+            "not guaranteed by policy, scale, service transfer or production traffic"
         ),
     }
     (run_dir / "final_evidence_validation.json").write_text(

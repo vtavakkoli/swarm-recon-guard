@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+- Add fixed-horizon and scale-stratified calibration, complete exposure audit, paired tests and CUSUM trajectory checks.
+- Capture installed source, exact suite and dependency inventory in new experiment artifacts.
+- Add a separately seeded authorized sharded-crawler hard-negative workload.
+- No new experimental results are claimed.
+
 ## 0.3.0
 
 - Add online Gaussian, context-conditioned mixture, temporal graph, kernel MMD, pointwise hybrid, CUSUM and hybrid CUSUM detectors.
