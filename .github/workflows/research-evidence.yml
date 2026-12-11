@@ -1,0 +1,232 @@
+name: Full research evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Use hosted Ubuntu, or a dedicated trusted lab runner for long studies"
+        type: choice
+        options:
+          - hosted
+          - lab
+        default: hosted
+      retention_days:
+        description: "Artifact retention (days; must fit repository policy)"
+        type: choice
+        options:
+          - "7"
+          - "14"
+          - "30"
+        default: "14"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-evidence-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Regression tests
+        run: |
+          python -m pip install -e '.[dev]'
+          pytest
+      - name: Measured smoke and extended audit
+        env:
+          SWARM_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          export SWARM_UID="$(id -u)" SWARM_GID="$(id -g)"
+          docker compose build
+          docker compose run --rm -T experiment run --suite /app/scenarios/smoke.yaml
+          RUN_DIR=$(find results -maxdepth 1 -type d -name 'smoke-*' | sort | tail -1)
+          test -d "$RUN_DIR"
+          docker compose run --rm -T --no-deps --entrypoint python experiment \
+            -m swarmguard.experiment.revision_audit --run-dir "/app/$RUN_DIR" \
+            --output /app/results/preflight-audit --horizons 30,100 --alphas 0.10
+          test -s results/preflight-audit/audit_manifest.json
+      - name: Save preflight
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-preflight
+          path: results/
+          retention-days: 7
+          if-no-files-found: warn
+          overwrite: true
+      - name: Cleanup
+        if: always()
+        run: docker compose down --remove-orphans
+
+  municipal:
+    needs: preflight
+    runs-on: ${{ fromJSON(inputs.runner == 'lab' && '["self-hosted","linux","swarmguard-lab"]' || '["ubuntu-latest"]') }}
+    timeout-minutes: ${{ inputs.runner == 'lab' && 1440 || 360 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: cove-confirmation
+            count: 840
+          - suite: cove-benign-crawler-extension
+            count: 960
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run measured study and replay verification
+        timeout-minutes: ${{ inputs.runner == 'lab' && 1320 || 310 }}
+        env:
+          SUITE: ${{ matrix.suite }}
+          COUNT: ${{ matrix.count }}
+        run: bash scripts/actions_study.sh "$SUITE" "$COUNT" municipal
+      - name: Upload verified evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ matrix.suite }}
+          path: publication-output/
+          compression-level: 0
+          retention-days: ${{ inputs.retention_days }}
+          if-no-files-found: error
+          overwrite: true
+      - name: Preserve incomplete evidence on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: partial-${{ matrix.suite }}
+          path: |
+            results/actions-*/
+            publication-output/
+          retention-days: 7
+          if-no-files-found: warn
+          overwrite: true
+
+  catalog:
+    needs: municipal
+    runs-on: ${{ fromJSON(inputs.runner == 'lab' && '["self-hosted","linux","swarmguard-lab"]' || '["ubuntu-latest"]') }}
+    timeout-minutes: ${{ inputs.runner == 'lab' && 1440 || 360 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: evidence-cove-benign-crawler-extension
+          path: incoming-reference/
+      - name: Run independent service with frozen municipal reference
+        timeout-minutes: ${{ inputs.runner == 'lab' && 1320 || 310 }}
+        run: bash scripts/actions_study.sh cove-catalog-transfer 960 catalog
+      - name: Upload verified evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-cove-catalog-transfer
+          path: publication-output/
+          compression-level: 0
+          retention-days: ${{ inputs.retention_days }}
+          if-no-files-found: error
+          overwrite: true
+      - name: Preserve incomplete evidence on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: partial-cove-catalog-transfer
+          path: |
+            results/actions-*/
+            publication-output/
+          retention-days: 7
+          if-no-files-found: warn
+          overwrite: true
+
+  audit:
+    needs: [municipal, catalog]
+    runs-on: ${{ fromJSON(inputs.runner == 'lab' && '["self-hosted","linux","swarmguard-lab"]' || '["ubuntu-latest"]') }}
+    timeout-minutes: ${{ inputs.runner == 'lab' && 1440 || 360 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: cove-confirmation
+            count: 840
+            variant: municipal
+          - suite: cove-benign-crawler-extension
+            count: 960
+            variant: municipal
+          - suite: cove-catalog-transfer
+            count: 960
+            variant: catalog
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: evidence-${{ matrix.suite }}
+          path: incoming/
+      - name: Extract verified archive and run statistical audit
+        env:
+          SUITE: ${{ matrix.suite }}
+          COUNT: ${{ matrix.count }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          python scripts/actions_evidence.py extract "incoming/$SUITE-evidence.zip" measured "$COUNT" "$VARIANT" "$GITHUB_SHA"
+          python -m pip install -e .
+          python -m pip freeze > audit-environment.txt
+          mkdir -p audit-output
+          mv audit-environment.txt audit-output/
+          python -m swarmguard.experiment.revision_audit --run-dir measured --output audit-output \
+            --horizons 30,100,300,1000,3000 --alphas 0.01,0.025,0.05,0.10
+          test -s audit-output/audit_manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audit-${{ matrix.suite }}
+          path: audit-output/
+          retention-days: ${{ inputs.retention_days }}
+          if-no-files-found: error
+          overwrite: true
+
+  package:
+    needs: [municipal, catalog, audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: evidence-*
+          path: collection/
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: audit-*
+          path: collection/
+      - name: Assemble and verify publication ZIP
+        run: |
+          set -euo pipefail
+          mkdir -p final
+          git archive --format=zip --prefix=swarm-recon-guard/ -o "final/source-git-$GITHUB_SHA.zip" "$GITHUB_SHA"
+          python scripts/actions_evidence.py package collection final "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwarmReconGuard-v0.4.0-submission
+          path: |
+            final/SwarmReconGuard-v0.4.0-submission.zip
+            final/SwarmReconGuard-v0.4.0-submission.zip.sha256
+          compression-level: 0
+          retention-days: ${{ inputs.retention_days }}
+          if-no-files-found: error
+          overwrite: true
+      - name: Record final result
+        run: |
+          echo '### Verified research evidence: 2,760 test runs' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Download the final submission ZIP and checksum from this workflow run.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The regenerated 840-run study is a replication, not the historical archive. Review numerical findings before publication.' >> "$GITHUB_STEP_SUMMARY"
