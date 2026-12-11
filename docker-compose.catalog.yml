@@ -1,0 +1,9 @@
+services:
+  target:
+    entrypoint: ["uvicorn", "swarmguard.target.catalog:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "warning"]
+  gateway:
+    environment:
+      LAB_SERVICE_VARIANT: catalog
+  experiment:
+    environment:
+      SWARM_REFERENCE_RUN: "${SWARM_REFERENCE_RUN:-}"

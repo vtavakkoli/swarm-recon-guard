@@ -247,7 +247,7 @@ async def _measure_one(*, client: httpx.AsyncClient, detector_client: httpx.Asyn
     transport_retries_exhausted = 0
     is_attack = scenario not in BENIGN_SCENARIOS
     members = attack_members(agent_count, float(suite.get("attacker_fraction", 0.20)), seed, repeat) if scenario == "mixed_swarm" else frozenset(range(agent_count)) if is_attack else frozenset()
-    coordinated = is_attack and scenario != "independent_recon"
+    coordinated = is_attack and scenario not in ("independent_recon", "independent_catalog_fixture")
 
     async def run_agent(agent_idx: int) -> None:
         identity = f"u-{agent_idx:05d}"
@@ -431,7 +431,7 @@ async def run_suite(suite_path: Path, result_root: Path | None = None) -> Path:
     if suite.get("auto_finalize_evidence", False):
         if not re.fullmatch(r"[a-f0-9]{40}", declared) or declared != built:
             raise RuntimeError("Automatic publication evidence needs matching 40-character SWARM_COMMIT and Docker build SHA")
-        if suite.get("calibration", {}).get("source", "http") != "http":
+        if suite.get("calibration", {}).get("source", "http") not in ("http","frozen_http"):
             raise RuntimeError("Automatic publication evidence needs measured HTTP reference calibration")
         if not suite.get("save_event_traces", False) or not suite.get("online", {}).get("enabled", True):
             raise RuntimeError("Automatic publication evidence needs saved traces and online scoring")
@@ -483,6 +483,13 @@ async def run_suite(suite_path: Path, result_root: Path | None = None) -> Path:
         async with httpx.AsyncClient(timeout=timeout, limits=limits, trust_env=False) as client, httpx.AsyncClient(timeout=120, trust_env=False) as detector_client:
             await _wait_ready(client, f"{gateway_url}/healthz")
             await _wait_ready(detector_client, f"{detector_url}/healthz")
+            identity = await client.get(f"{gateway_url}/_lab/service")
+            identity.raise_for_status()
+            actual = identity.json()
+            expected_service = str(suite.get("service_variant","municipal"))
+            if actual.get("configured") != expected_service or actual.get("actual") != expected_service:
+                raise RuntimeError(f"Synthetic service mismatch: {actual!r}, expected {expected_service}")
+            manifest["service_variant"] = expected_service
             cleared = await detector_client.delete(f"{detector_url}/configure")
             cleared.raise_for_status()
             if suite.get("online", {}).get("enabled", True):
@@ -495,10 +502,19 @@ async def run_suite(suite_path: Path, result_root: Path | None = None) -> Path:
                             suite={**suite, "seed": stream_seed}, capture_reference=True,
                         )
                     bundle, calibration = await prepare_http_bundle(suite, out, collect)
+                elif suite.get("calibration", {}).get("source") == "frozen_http":
+                    from swarmguard.experiment.frozen_reference import load_reference
+                    reference_dir = os.getenv("SWARM_REFERENCE_RUN")
+                    if not reference_dir:
+                        raise ValueError("SWARM_REFERENCE_RUN must identify a completed municipal result directory")
+                    reference_path = Path(reference_dir).resolve()
+                    if not reference_path.is_relative_to(result_root.resolve()):
+                        raise ValueError("Frozen reference must be inside the local result root")
+                    bundle, calibration = load_reference(reference_path, out, suite, expected_service)
                 elif suite.get("calibration", {}).get("source") == "policy":
                     bundle, calibration = prepare_bundle(suite, out)
                 else:
-                    raise ValueError("calibration.source must be http or policy")
+                    raise ValueError("calibration.source must be http, frozen_http or policy")
                 manifest["calibration"] = calibration
                 configure = await detector_client.post(f"{detector_url}/configure", json={
                     "bundle": bundle.to_dict(), "window_config": window_configuration(suite),

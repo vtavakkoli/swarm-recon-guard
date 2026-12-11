@@ -29,7 +29,7 @@ def _prefix_index(prefix: str) -> int:
 
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
-    return {"status": "ok"}
+    return {"status": "ok", "service": "municipal"}
 
 
 @app.get("/api/v1/tickets/{ticket_id}")

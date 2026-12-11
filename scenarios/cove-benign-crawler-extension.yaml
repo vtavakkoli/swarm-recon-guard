@@ -1,5 +1,5 @@
 name: cove-benign-crawler-extension
-description: Separately seeded measured extension; authorized sharded indexing is held out from fitting and calibration.
+description: Separately seeded measured extension; authorized sharded indexing and independent synthetic fixture are held out from fitting and calibration.
 auto_finalize_evidence: true
 evidence_event_prefixes: [30, 300, 3000]
 agent_counts: [10, 100, 1000]
@@ -11,6 +11,7 @@ scenarios:
   - benign_explorer_diagnostic
   - benign_sharded_crawler
   - independent_recon
+  - independent_catalog_fixture
   - independent_recon_no_diagnostic
   - coordinated_swarm
   - swarm_no_diagnostic

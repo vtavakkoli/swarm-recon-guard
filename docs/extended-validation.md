@@ -36,8 +36,7 @@ all service images, their digests, configuration and source patches separately.
 The authorized sharded-crawler workload is implemented in the separate extension
 suite; it is not included in its fitting/calibration policies. A supervised quadratic graph comparator is fitted on original training windows and
 included in the same fixed-horizon evaluation; it is not asserted to be stronger
-until measured. Independent workload generation and a distinct service implementation
-remain outstanding. Do not claim these experiments have already run.
+until measured. An independently seeded artificial session fixture and SQLite catalog service are implemented. They remain unmeasured. Do not claim these experiments have already run.
 No new empirical findings are asserted by this development version.
 
 ## Release gate
@@ -47,3 +46,33 @@ archive; publish data separately if size prevents including it in GitHub.
 Review the new numerical tables before tagging a stable release. A GitHub release
 can trigger Zenodo only when the repository integration is enabled; verify the
 version-specific DOI after deposition. Never guess a DOI.
+
+## Cross-service transfer
+
+The second service uses its own SQLite item/group/section model, different API
+routes and response semantics. The adapter deliberately preserves the detector's
+canonical three resource namespaces and their sizes. Thus this tests transfer
+across service implementations with a shared semantic observation schema, not
+arbitrary API/resource-schema generalization. The municipal-specific vulnerability
+counters are not comparable to catalog-service counters. The independent fixture
+uses categorical family draws and within-session repeats and does not use the
+original fixed family cycle or stratified partition routine. It is a synthetic
+scripted-role test, not a demonstration of real malicious intent.
+
+Run the municipal extension first, then reuse the exact fitted bundle and
+reference streams on the catalog target with a different seed. No target fitting
+or target calibration occurs.
+
+```bash
+bash scripts/run_publication.sh cove-benign-crawler-extension
+export SWARM_COMMIT=$(git rev-parse HEAD)
+export SWARM_REFERENCE_RUN=/app/results/REPLACE_WITH_MUNICIPAL_RUN_DIRECTORY
+export SWARM_UID=$(id -u) SWARM_GID=$(id -g)
+docker compose down --remove-orphans
+docker compose -f docker-compose.yml -f docker-compose.catalog.yml build
+docker compose -f docker-compose.yml -f docker-compose.catalog.yml run --rm experiment run --suite /app/scenarios/cove-catalog-transfer.yaml
+```
+
+Run the extended audit on both completed result directories. Frozen transfer
+thresholds do not imply target-service false-positive guarantees. Compare observed
+rates and uncertainty, not inferred deployment performance.

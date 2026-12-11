@@ -14,7 +14,7 @@ BENIGN_SCENARIOS = ("benign_flash", "benign_diagnostic", "benign_explorer", "ben
 ATTACK_SCENARIOS = (
     "independent_recon", "coordinated_swarm", "swarm_no_diagnostic",
     "matched_swarm", "camouflaged_swarm", "low_and_slow_swarm", "mixed_swarm",
-    "matched_swarm_diagnostic", "independent_recon_no_diagnostic",
+    "matched_swarm_diagnostic", "independent_recon_no_diagnostic", "independent_catalog_fixture",
 )
 SCENARIOS = BENIGN_SCENARIOS + ATTACK_SCENARIOS
 KNOWN_ATTACK_SCENARIOS = ("independent_recon", "coordinated_swarm")
@@ -78,6 +78,17 @@ def build_actions(scenario: str, *, agent_idx: int, agent_count: int,
         raise ValueError(f"unknown scenario: {scenario}")
     if agent_count < 1 or not 0 <= agent_idx < agent_count or requests_per_agent < 1:
         raise ValueError("invalid agent count, index or request budget")
+    if scenario == "independent_catalog_fixture":
+        from swarmguard.experiment.synthetic_fixture import synthetic_session
+        result = []
+        for family,value in synthetic_session(seed,repeat,agent_idx,requests_per_agent):
+            if family == "ticket":
+                result.append(Action(f"/api/v1/tickets/{value}",{},family))
+            elif family == "permit_prefix":
+                result.append(Action("/api/v1/permits/search",{"prefix":base36_prefix(value)},family))
+            else:
+                result.append(Action(f"/api/v1/zones/{value}/status",{"view":"summary"},family))
+        return result
     policy = scenario
     local_idx, local_count = agent_idx, agent_count
     if scenario == "mixed_swarm":

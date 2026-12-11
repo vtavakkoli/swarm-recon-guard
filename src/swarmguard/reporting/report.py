@@ -294,7 +294,7 @@ def build_report(runs: list[dict[str, object]], manifest: dict[str, object], out
     integrity["complete"] = integrity["expected_runs"] in (0, len(runs)) and integrity["invalid_runs"] == 0 and integrity["expected_requests"] == integrity["telemetry_processed"]
     (out / "integrity.json").write_text(json.dumps(integrity, indent=2), encoding="utf-8")
     warnings = [
-        "Synthetic policies and one municipal-style service do not establish production detection performance.",
+        "Synthetic policies and synthetic service implementations do not establish production detection performance.",
         "Coordination is observable behavior, not proof of malicious intent; legitimate broad workflows are hard negative controls.",
         "Semantic coverage measures observed resource keys, not a verified percentage of reconstructed secret information.",
         "EBD among detected attacks is selection-biased; exposure at alarm or end and missed-attack counts are reported alongside it.",
@@ -336,7 +336,7 @@ def build_report(runs: list[dict[str, object]], manifest: dict[str, object], out
     summary_text += (
         "Warning: realized false-alarm rates differ between methods; "
         "do not claim matched-operating-point superiority or independent "
-        "generalization from this single synthetic service.\n\n"
+        "generalization beyond the evaluated synthetic services.\n\n"
     )
     summary_text += "## Limits\n\n" + "\n".join("- " + warning for warning in warnings) + "\n"
     (out / "executive_summary.md").write_text(summary_text, encoding="utf-8")
