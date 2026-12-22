@@ -11,6 +11,10 @@
 </p>
 <p align="center"><strong>Vahid Tavakkoli · Kabeh Mohsenzadegan · Kyandoghere Kyamakya</strong></p>
 
+## Reproduce the CAS validation
+
+[Run the GitHub Action](https://github.com/vtavakkoli/swarm-recon-guard/actions/workflows/cas-validation.yml) or run `bash validation/cas/reproduce.sh` after cloning. The [Study D guide](validation/cas/README.md) explains the 26,400 synthetic sequences, the C++ cross-check and why the frozen score missed its 1% target. This analysis is separate from the Docker benchmark.
+
 ## Overview
 
 **SwarmReconGuard** is a reproducible, Docker-isolated research benchmark for collective semantic reconnaissance. Many individually low-budget identities can explore a service cooperatively while leaving its availability intact. A defender therefore needs to measure population behavior, exposure before an alarm, legitimate-workload false alarms and service quality together.
