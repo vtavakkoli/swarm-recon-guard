@@ -1,0 +1,38 @@
+name: Reproduce CAS validation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'validation/cas/**'
+      - '.github/workflows/cas-validation.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'validation/cas/**'
+      - '.github/workflows/cas-validation.yml'
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Regenerate all 26,400 trials and cross-check in C++
+        run: bash validation/cas/reproduce.sh cas-results
+      - name: Display the scientific result separately from CI status
+        run: |
+          echo "Source commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          cat cas-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "$GITHUB_SHA" > cas-results/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cas-evidence-${{ github.sha }}
+          path: cas-results/
+          if-no-files-found: error
+          retention-days: 30
