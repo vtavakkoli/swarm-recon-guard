@@ -1,4 +1,4 @@
-# Extended validation (0.4.0 development)
+# Extended validation (0.4.0)
 
 The historical 840-run confirmation study is distinct from the earlier 440-run
 study. Neither archive is bundled in this source-only repository. Recover the
@@ -31,13 +31,14 @@ The source snapshot produced by future runs is a record of the installed Python
 source, not evidence that an earlier historical run used that source. Record
 all service images, their digests, configuration and source patches separately.
 
-## Remaining empirical validation
+## Evidence scope
 
 The authorized sharded-crawler workload is implemented in the separate extension
 suite; it is not included in its fitting/calibration policies. A supervised quadratic graph comparator is fitted on original training windows and
 included in the same fixed-horizon evaluation; it is not asserted to be stronger
-until measured. An independently seeded artificial session fixture and SQLite catalog service are implemented. They remain unmeasured. Do not claim these experiments have already run.
-No new empirical findings are asserted by this development version.
+until measured. An independently seeded artificial session fixture and SQLite catalog service are implemented. The source alone cannot establish measured performance. Use the
+[offline score audit](score-audit.md) with the separate study supplement to check
+the archived decisions and reproduce the retrospective comparisons.
 
 ## Release gate
 
