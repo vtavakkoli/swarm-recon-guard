@@ -12,7 +12,7 @@ license = {text = "Apache-2.0"}
 authors = [
   {name = "Vahid Tavakkoli"},
   {name = "Kabeh Mohsenzadegan"},
-  {name = "Kyamakya Kyandoghere"},
+  {name = "Kyandoghere Kyamakya"},
 ]
 dependencies = [
   "fastapi>=0.115,<1",

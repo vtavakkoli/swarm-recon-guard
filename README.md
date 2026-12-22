@@ -7,9 +7,9 @@
   <a href="https://github.com/vtavakkoli/swarm-recon-guard/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/vtavakkoli/swarm-recon-guard/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB.svg">
-  <img alt="Version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-0f766e.svg">
+  <img alt="Version 0.4.0" src="https://img.shields.io/badge/version-0.4.0-0f766e.svg">
 </p>
-<p align="center"><strong>Vahid Tavakkoli · Kabeh Mohsenzadegan · Kyamakya Kyandoghere</strong></p>
+<p align="center"><strong>Vahid Tavakkoli · Kabeh Mohsenzadegan · Kyandoghere Kyamakya</strong></p>
 
 ## Overview
 
@@ -19,7 +19,15 @@ The defender observes gateway telemetry only. It receives no policy label, attac
 
 This is a controlled benchmark with scripted virtual identities. It does not claim that coordination proves malicious intent, that every virtual identity is an LLM agent, or that synthetic results establish production IDS performance.
 
-## Run the comprehensive study
+## Reproduce the three-cohort study
+
+The v0.4 analysis covers an 840-trial confirmation and two 960-trial extensions.
+See the [offline score audit](docs/score-audit.md) for paired false-alarm budgets,
+pointwise bootstrap intervals, live versus terminal warnings and horizon denominators.
+The [full research workflow](docs/github-actions-research.md) describes how to
+collect fresh evidence. Historical data are distributed separately from this repository.
+
+## Run the earlier 440-trial study
 
 Requirements: Python 3.12+ for development; Docker Engine and a current Docker Compose v2 for the isolated benchmark.
 
@@ -179,10 +187,10 @@ The methods build on [Page's sequential inspection work](https://doi.org/10.1093
 
 ## Authors, citation and license
 
-**Vahid Tavakkoli · Kabeh Mohsenzadegan · Kyamakya Kyandoghere**
+**Vahid Tavakkoli · Kabeh Mohsenzadegan · Kyandoghere Kyamakya**
 
 Use [CITATION.cff](CITATION.cff) for software attribution. Licensed under [Apache-2.0](LICENSE).
 
-## Extended validation (development)
+## Extended validation
 
-See [extended validation](docs/extended-validation.md) for retrospective audits and source provenance. The separate `scenarios/cove-benign-crawler-extension.yaml` includes a held-out authorized indexing workload. No new measured results are claimed until the suite is run and verified.
+See [extended validation](docs/extended-validation.md) for retrospective audits and source provenance. The separate `scenarios/cove-benign-crawler-extension.yaml` includes a held-out authorized indexing workload. An implementation or a successful smoke test alone cannot establish the paper’s numerical results.
