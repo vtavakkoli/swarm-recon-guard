@@ -7,9 +7,13 @@
   <a href="https://github.com/vtavakkoli/swarm-recon-guard/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/vtavakkoli/swarm-recon-guard/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB.svg">
-  <img alt="Version 0.4.0" src="https://img.shields.io/badge/version-0.4.0-0f766e.svg">
+  <img alt="Version 0.5.0" src="https://img.shields.io/badge/version-0.5.0-0f766e.svg">
 </p>
 <p align="center"><strong>Vahid Tavakkoli · Kabeh Mohsenzadegan · Kyandoghere Kyamakya</strong></p>
+
+## Release and validation evidence
+
+[Version 0.5.0](https://github.com/vtavakkoli/swarm-recon-guard/releases/tag/v0.5.0) includes the [Studies A–C score archive and Study D results](evidence/README.md). Historical HTTP trials were recorded with version 0.4.0. The CAS reanalysis and new offline validation are separate from those original runs.
 
 ## Reproduce the CAS validation
 

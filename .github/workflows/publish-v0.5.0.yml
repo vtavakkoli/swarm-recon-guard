@@ -1,0 +1,139 @@
+name: Publish SwarmReconGuard v0.5.0
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0.5.0.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/publish-v0.5.0.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-swarmreconguard-v0.5.0-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify version, test and build Python distributions
+        run: |
+          set -euo pipefail
+          python -c 'import tomllib; assert tomllib.load(open("pyproject.toml","rb"))["project"]["version"] == "0.5.0"'
+          python -m pip install -e '.[dev]' build twine -r validation-requirements.txt
+          pytest
+          python -m build
+          python -m twine check dist/*
+      - name: Verify and package the public evidence
+        run: |
+          set -euo pipefail
+          (cd evidence && sha256sum -c SHA256SUMS)
+          unzip -q evidence/SwarmReconGuard_A-C.zip -d "$RUNNER_TEMP/history"
+          (cd "$RUNNER_TEMP/history" && sha256sum --quiet -c SHA256SUMS && python crosscheck.py && python spacing/test_spacing.py)
+          cp evidence/SwarmReconGuard_A-C.zip dist/
+          bash validation/cas/reproduce.sh "$RUNNER_TEMP/study-d"
+          cmp "$RUNNER_TEMP/study-d/cells.csv" evidence/study-d-cells.csv
+          cp validation/cas/*.{py,cpp,md,sh} "$RUNNER_TEMP/study-d/"
+          cp LICENSE "$RUNNER_TEMP/study-d/"
+          (cd "$RUNNER_TEMP/study-d" && zip -q "$GITHUB_WORKSPACE/dist/SwarmReconGuard_D.zip" ./*)
+          unzip -tq dist/SwarmReconGuard_D.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions-v0.5.0
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'vtavakkoli/swarm-recon-guard'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: "0.5.0"
+      IMAGE: ghcr.io/vtavakkoli/swarm-recon-guard
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions-v0.5.0
+          path: dist/
+      - name: Check release and tag
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          existing=$(git ls-remote --tags origin "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}")
+          if [[ -n "$existing" ]]; then
+            actual=$(git rev-parse "v$VERSION^{commit}")
+            [[ "$actual" == "$GITHUB_SHA" ]] || { echo "Existing tag points to a different commit" >&2; exit 1; }
+          fi
+      - name: Authenticate to GHCR
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build or recover versioned OCI image
+        run: |
+          set -euo pipefail
+          if docker pull "$IMAGE:$VERSION"; then
+            actual=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:$VERSION")
+            [[ "$actual" == "$GITHUB_SHA" ]] || { echo "Existing package points to a different commit" >&2; exit 1; }
+          else
+            docker build --pull --build-arg "SWARM_BUILD_COMMIT=$GITHUB_SHA" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.licenses=Apache-2.0" \
+              -t "$IMAGE:$VERSION" .
+            docker run --rm "$IMAGE:$VERSION" --help
+            docker push "$IMAGE:$VERSION"
+          fi
+          docker run --rm "$IMAGE:$VERSION" --help
+          docker pull "$IMAGE:$VERSION"
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$VERSION" > dist/container-image-digest.txt
+          grep -F "$IMAGE@sha256:" dist/container-image-digest.txt
+          docker run --rm --entrypoint python "$IMAGE:$VERSION" -m pip freeze > dist/container-environment.txt
+          git archive --format=zip --prefix=swarm-recon-guard-v0.5.0/ -o dist/swarm-recon-guard-v0.5.0-source.zip "$GITHUB_SHA"
+          printf '%s\n' "$GITHUB_SHA" > dist/source-commit.txt
+          (cd dist && sha256sum * > SHA256SUMS)
+      - name: Publish software release
+        run: |
+          set -euo pipefail
+          cp RELEASE_NOTES_0.5.0.md /tmp/release-notes.md
+          printf '\n## Distribution\n\n- Python wheel and source distribution, source snapshot and SHA-256 checksums.\n- OCI image: `%s:%s` (see attached digest).\n- The original raw HTTP campaign is separate. The score archive and full synthetic Study D records are attached.\n' "$IMAGE" "$VERSION" >> /tmp/release-notes.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "SwarmReconGuard v$VERSION" \
+            --notes-file /tmp/release-notes.md
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json url,isDraft,tagName
+      - name: Logout
+        if: always()
+        run: docker logout ghcr.io
