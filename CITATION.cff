@@ -7,8 +7,8 @@ authors:
     given-names: Vahid
   - family-names: Mohsenzadegan
     given-names: Kabeh
-  - family-names: Kyandoghere
-    given-names: Kyamakya
+  - family-names: Kyamakya
+    given-names: Kyandoghere
 year: 2026
 repository-code: "https://github.com/vtavakkoli/swarm-recon-guard"
 url: "https://github.com/vtavakkoli/swarm-recon-guard"
